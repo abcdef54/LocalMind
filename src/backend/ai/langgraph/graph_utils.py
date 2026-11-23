@@ -78,16 +78,16 @@ def _sample_idx(state: AgentState, config: RunnableConfig) -> str:
 
 
 def _estimate_tokens(text: str) -> int:
-    """Approximate token count when the API doesn't report usage. Prefers tiktoken; falls back to a
-    ~4-chars/token heuristic. Estimate only — used purely for the temporary debug print."""
-    if not text:
-        return 0
-    try:
-        import tiktoken
+    """Return a conservative diagnostic estimate without downloading a tokenizer.
 
-        return len(tiktoken.get_encoding("cl100k_base").encode(text))
-    except Exception:
-        return max(1, (len(text) + 3) // 4)
+    Args:
+        text: Prompt or completion whose API response omitted actual token usage.
+
+    Returns:
+        UTF-8 byte count, explicitly an estimate rather than measured model usage.
+        This affects console diagnostics only, never tournament behavior or metrics.
+    """
+    return len(text.encode("utf-8"))
 
 
 def _token_usage_from_message(msg) -> Optional[tuple]:

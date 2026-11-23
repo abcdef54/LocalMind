@@ -926,6 +926,17 @@ Tài liệu này không tự triển khai các API/Redis/worker mới. Mỗi gia
 - Startup không chờ/tự tải default GGUF; client chủ động gửi download task. Khởi tạo embedding hiện tại thuộc phần indexing/vận hành, không bị thay trong BE-16. Chi tiết API/lifecycle: `src/backend/model_management/REFERENCE.md`.
 - Verification: 211 backend tests pass trên PostgreSQL 18 tạm, Chroma thật và download subprocess giả. Bao gồm migration/adoption/downgrade, queue dedup/capacity, source validation/split models, publication/config failure recovery, readonly registry, deletion guards, subprocess timeout/shutdown races và native filesystem lock retention. Chưa tải model từ Hugging Face hoặc chạy GPU thật trong lượt kiểm thử này.
 
+### BE-17 và BE-18: Vận hành local và nghiệm thu Docker (2026-10-18)
+
+- Root `/health/live` và `/health/ready`: probe DB/storage/workers có timeout, 503 khi startup/shutdown hoặc thiếu dependency bắt buộc. Inference báo riêng để API/UI cài model vẫn hoạt động khi llama-swap offline; readiness không load model hoặc kiểm chứng GPU.
+- Startup migrate có deadline, Chroma dùng lazy CPU embeddings không tải weights lúc khởi động. AsyncExitStack dừng mọi worker đã start nếu bước sau lỗi; readiness false trước shutdown. Host launcher bind loopback mặc định, reload opt-in, đọc .env trước app imports; CLI flags override rõ ràng.
+- CORS origins cụ thể, không credentials/wildcard. Web-fetch chỉ public HTTP(S), kiểm tra literal IP (kể cả IPv4 số/octal/hex), DNS của connector thật và từng redirect; chặn mạng private/metadata, credentials/proxy/cookie, compressed/nontext, giới hạn 15s/2MiB/12000 chars. Parse HTML ngoài event loop; lỗi/query/prompt không in raw ra log.
+- Docker backend một process, không autoreload, PyTorch CPU và cache HF volume persistent. Bind ports loopback, health/readiness, stop grace 60s; sửa healthcheck kế thừa llama-swap 8080 → 18000. Nginx proxy API/SSE không buffering, resolve lại backend qua Docker DNS và không nhân đôi upload limits.
+- `scripts/run_backend_acceptance.py` chạy stack project/volumes mới: PostgreSQL 15 và Chroma thật, fake embeddings và model HTTP tường minh chỉ trong fixture. 9 nhóm pass: chat/upload/RAG isolation, K=2/high=5, SSE replay, pagination, recreate persistence, failure/retry, cancel, SIGKILL recovery và xóa thật bytes/vectors với historical citations.
+- `scripts/run_real_model_smoke.py` dùng backend production + GPU llama-swap, tải thật Qwen2.5-3B Q4_K_M (revision/size lưu trong VERIFICATION.json), tạo MiniLM embeddings thật, model gọi retrieve_context, có citation và chọn winner tournament medium=3/K=2. GPU PID được đối chiếu qua nvidia-smi và /proc; RTX 4050 Laptop 6141 MiB, context 16K/reply reserve 256. Đây là functional acceptance, không phải benchmark ranking/model accuracy.
+- 225 regression tests pass trên PostgreSQL 18 tạm; Compose config và cả Docker stacks đã chạy. Các stack/volumes test đã dọn, không dùng DB/upload/model app. Không thay đổi quy tắc interrupted/unknown-compute; chưa có protocol xác minh GPU abort sau mất HTTP.
+- Tài liệu luồng ngắn: `operations/README.md`, `scripts/acceptance/README.md`. Bằng chứng có cấu trúc: `scripts/acceptance/VERIFICATION.json`.
+
 ## 18. Implementation Tasks
 
 | Task | Phạm vi thực hiện | Tiêu chí hoàn thành |

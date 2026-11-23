@@ -2,7 +2,12 @@
 
 LocalMind is an application developed as part of research into scaling test-time compute. The reasoning modes feature in the application (`Medium`, `High`, and `Extra`) implements the findings of this research, allowing the system to allocate additional compute resources at inference time to improve answer accuracy.
 
-While the system is designed to run entirely locally without transmitting data to external servers, internet access is required to browse and download GGUF models from Hugging Face. The backend no longer downloads a default GGUF during startup; use `POST /api/v1/model-downloads` to install one explicitly. Embedding dependencies may still need their initial model download.
+The default deployment keeps conversation storage and GGUF inference local; optional web tools contact external services. Internet access is required to browse/download GGUF models and for the first MiniLM embedding load. Startup does not download model weights: use `POST /api/v1/model-downloads` to install a GGUF, and MiniLM loads on the first indexing/retrieval operation.
+
+Backend operations now expose `/health/live` and `/health/ready`, use lazy CPU
+embeddings and persistent Docker model cache, and run one backend process without
+autoreload. See [operations](src/backend/operations/README.md) and
+[Docker acceptance](scripts/acceptance/README.md) for the verified backend flows.
 
 ## Video Demo
 

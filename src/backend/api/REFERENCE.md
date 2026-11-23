@@ -257,3 +257,14 @@ DELETE `/api/v1/models/{id}` returns 202 after recording deletion intent; defaul
 and active/unconfirmed-run models are protected. `GET /api/v1/capabilities` publishes
 actual server upload limits, reasoning/personality/default settings, ranking bounds,
 context budget and event/download support. See `model_management/REFERENCE.md`.
+
+
+## Local readiness and browser access (BE-17)
+
+Root `GET /health/live` is dependency-free; `/health/ready` checks DB, storage and
+worker polling tasks with bounded probes and returns 503 while not ready. Inference
+availability is reported separately so model/setup APIs remain usable offline.
+Neither endpoint starts inference, downloads weights or exposes private paths/errors.
+CORS allows exact configured localhost frontend origins without credentials. Docker
+exposes loopback ports and proxies `/api/` and `/health/` through nginx without SSE
+buffering. Operational settings/policies are in `operations/REFERENCE.md`.

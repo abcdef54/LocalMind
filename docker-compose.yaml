@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: admin
       POSTGRES_DB: localmind_db
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -19,10 +19,16 @@ services:
 
   llama-swap:
     image: ghcr.io/mostlygeek/llama-swap:cuda
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18000/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
     container_name: localmind_llamaswap
     restart: unless-stopped
     ports:
-      - "${LLAMA_SWAP_PORT:-18000}:18000"
+      - "127.0.0.1:${LLAMA_SWAP_PORT:-18000}:18000"
     volumes:
       - ./src/backend/ai/llms/cpp_models:/models
       - ./llama_swap_config.yaml:/app/config.yaml
@@ -42,18 +48,30 @@ services:
     container_name: localmind_backend
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       POSTGRESQL_URL: postgresql+asyncpg://postgres:admin@db:5432/localmind_db
       PYTHONPATH: /app
       LOCAL_LLM_URL: http://llama-swap:18000/v1
       DEFAULT_CONTEXT_LENGTH_K: ${DEFAULT_CONTEXT_LENGTH_K:-32}
+      HF_HOME: /cache/huggingface
+      XDG_CACHE_HOME: /cache
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5500,http://127.0.0.1:5500,http://localhost:5173,http://127.0.0.1:5173}
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./src/backend/ai/llms/cpp_models:/app/src/backend/ai/llms/cpp_models
       - ./.uploads:/app/.uploads
+      - model_cache:/cache
       - ./llama_swap_config.yaml:/app/llama_swap_config.yaml
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -67,9 +85,11 @@ services:
     container_name: localmind_frontend
     restart: unless-stopped
     ports:
-      - "5500:80"
+      - "127.0.0.1:5500:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
 
 volumes:
+  model_cache:
   postgres_data:

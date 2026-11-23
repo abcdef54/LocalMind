@@ -1,8 +1,7 @@
 import os
+import asyncio
 import dotenv
-import httpx
 
-from bs4 import BeautifulSoup
 from langchain_core.tools import BaseTool, tool
 from langchain_community.tools import TavilySearchResults
 from pydantic import BaseModel, Field
@@ -98,7 +97,7 @@ async def tavily_search(query: str, max_results: int = 5) -> str:
     """
     tavily_key = os.getenv("TAVILY_KEY")
     if not tavily_key:
-        print("[Search Tool Warning]: TAVILY_API_KEY is missing from environment variables.")
+        logger.info("Web search unavailable reason=missing_credentials")
         return "Error: Web search engine is currently unconfigured. Missing API credentials."
 
     try:
@@ -107,10 +106,9 @@ async def tavily_search(query: str, max_results: int = 5) -> str:
             tavily_api_key=tavily_key, max_results=min(max(max_results, 1), 10)
         )
 
-        results = await search_tool.ainvoke({"query": query})
+        results = await asyncio.wait_for(search_tool.ainvoke({"query": query}), timeout=15.0)
 
         if not results:
-            print(f"No results found for query: '{query}'")
             return f"Search completed, but no relevant results were found for: '{query}'"
 
         formatted_results = []
@@ -123,72 +121,35 @@ async def tavily_search(query: str, max_results: int = 5) -> str:
             formatted_results.append(result_block)
 
         final_output = "\n\n---\n\n".join(formatted_results)
-        print(f"[Search Success] Captured {len(formatted_results)} results for query: '{query}'")
+        logger.info("Web search completed result_count=%s", len(formatted_results))
 
-        return final_output
+        return final_output[:12000]
 
-    except Exception as e:
-        error_msg = f"An error occurred while executing the web search: {str(e)}"
-        print(f"[Search Failure] {error_msg}")
-        return error_msg
+    except Exception as error:
+        logger.error("Web search failed exception_type=%s", type(error).__name__)
+        return "Web search is temporarily unavailable."
 
 
 @tool
 async def fetch_web_page(url: str) -> str:
+    """Read a public HTTP(S) text page, excluding private networks and oversized responses.
+
+    Args:
+        url: Public article/documentation URL; ports 80/443 only, no URL credentials.
+
+    Returns:
+        Bounded readable text or a safe error message. Redirects/DNS answers are
+        checked before each connection; no private IP, proxy credentials, cookies
+        or raw network exception text is exposed to the model.
     """
-    Navigates to a specific URL link, downloads the webpage content,
-    strips away layout clutter, and extracts the core readable text body.
-    Useful when you need to read a full article, documentation page, or source link.
-    """
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
-        )
-    }
+    from src.backend.operations.web_fetch import WebFetchPolicyError, fetch_public_web_page
 
     try:
-        async with httpx.AsyncClient(headers=headers, follow_redirects=True) as client:
-            response = await client.get(url, timeout=10.0)
-            response.raise_for_status()
-            html = response.text
-
-        soup = BeautifulSoup(html, "html.parser")
-
-        for element in soup(["script", "style", "nav", "footer", "header", "form", "aside"]):
-            element.decompose()
-
-        main_content = soup.find("article") or soup.find("main") or soup.find("body")
-
-        if not main_content:
-            return "The webpage loaded successfully but contained no extractable textual content."
-
-        chunks = (
-            phrase.strip()
-            for line in main_content.get_text().splitlines()
-            for phrase in line.split("  ")
-        )
-        clean_text = "\n".join(chunk for chunk in chunks if chunk)
-
-        if not clean_text:
-            return "The webpage loaded successfully but contained no extractable textual content."
-
-        MAX_CHARS = 12000
-        if len(clean_text) > MAX_CHARS:
-            cutoff = clean_text.rfind("\n", 0, MAX_CHARS)
-            cutoff = cutoff if cutoff != -1 else MAX_CHARS
-            return (
-                f"[WARNING: Content truncated for size constraints]\n\n"
-                f"{clean_text[:cutoff]}\n\n"
-                f"... [Truncated remaining {len(clean_text) - cutoff} characters]"
-            )
-
-        return clean_text
-
-    except httpx.TimeoutException:
-        return "Error: The target server took too long to respond. Connection timed out."
-    except httpx.HTTPStatusError as e:
-        return f"HTTP error {e.response.status_code} returned while fetching page: {url}"
-    except Exception as e:
-        return f"An error occurred while attempting to parse the page link: {str(e)}"
+        return await fetch_public_web_page(url)
+    except WebFetchPolicyError:
+        return "This URL or response is blocked by the public-web access policy."
+    except asyncio.TimeoutError:
+        return "The web page request timed out."
+    except Exception as error:
+        logger.error("Web fetch failed exception_type=%s", type(error).__name__)
+        return "The web page is temporarily unavailable."

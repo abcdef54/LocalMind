@@ -69,6 +69,11 @@ class RunExecutor:
         """
         return await asyncio.wait_for(operation, timeout=self.settings.database_timeout_seconds)
 
+    @property
+    def is_running(self) -> bool:
+        """Return whether this worker's polling task is alive; do not start or reserve work."""
+        return self._dispatcher is not None and not self._dispatcher.done()
+
     async def start(self) -> None:
         """Recover expired runs, then start the background polling task.
 

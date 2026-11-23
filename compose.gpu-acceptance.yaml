@@ -1,0 +1,83 @@
+# Real model smoke test; uses fresh named volumes and no host application data.
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: acceptance
+      POSTGRES_DB: localmind_acceptance
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d localmind_acceptance"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  inference:
+    image: ghcr.io/mostlygeek/llama-swap:cuda
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18000/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - "while [ ! -s /config/llama_swap_config.yaml ]; do sleep 1; done; exec /app/llama-swap --config /config/llama_swap_config.yaml --watch-config --listen 0.0.0.0:18000"
+    volumes:
+      - models:/models
+      - config:/config
+    ports:
+      - "127.0.0.1::18000"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+  backend:
+    image: localmind-be18-backend:latest
+    environment:
+      POSTGRESQL_URL: postgresql+asyncpg://postgres:acceptance@db:5432/localmind_acceptance
+      LOCAL_LLM_URL: http://inference:18000/v1
+      PYTHONPATH: /app
+      HF_HOME: /cache/huggingface
+      MODEL_ROOT: /models
+      MODEL_CONFIG_PATH: /config/llama_swap_config.yaml
+      LLAMA_SWAP_CONFIG_PATH: /config/llama_swap_config.yaml
+      LLAMA_SWAP_PATH_PREFIX: /models/
+      DEFAULT_CONTEXT_LENGTH_K: "16"
+      MEMORY_REPLY_TOKENS: "256"
+    volumes:
+      - uploads:/app/.uploads
+      - models:/models
+      - config:/config
+      - cache:/cache
+    ports:
+      - "127.0.0.1::8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 2s
+      timeout: 6s
+      retries: 45
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    image: localmind-be18-gateway:latest
+    build:
+      context: .
+      dockerfile: src/frontend/frontend.Dockerfile
+    ports:
+      - "127.0.0.1::80"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  database:
+  uploads:
+  models:
+  config:
+  cache:

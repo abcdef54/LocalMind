@@ -44,6 +44,11 @@ class DocumentCleanupWorker:
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
 
+    @property
+    def is_running(self) -> bool:
+        """Return whether this worker's polling task is alive; do not start or reserve work."""
+        return self._task is not None and not self._task.done()
+
     async def start(self) -> None:
         """Start checking saved deleted-document records; repeated starts do not duplicate polling."""
         if self._task is None:

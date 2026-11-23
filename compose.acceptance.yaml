@@ -1,0 +1,73 @@
+# Isolated, CPU-only lifecycle acceptance. Never mounts the application's data.
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: acceptance
+      POSTGRES_DB: localmind_acceptance
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d localmind_acceptance"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  inference:
+    image: localmind-be18-fixtures:latest
+    build:
+      context: .
+      dockerfile: scripts/acceptance/backend.Dockerfile
+    command: ["python", "-m", "uvicorn", "scripts.acceptance.inference_fixture:app", "--host", "0.0.0.0", "--port", "18000", "--no-access-log"]
+    ports:
+      - "127.0.0.1::18000"
+  backend:
+    image: localmind-be18-fixtures:latest
+    build:
+      context: .
+      dockerfile: scripts/acceptance/backend.Dockerfile
+    command: ["python", "-m", "uvicorn", "scripts.acceptance.backend_fixture:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+    environment:
+      POSTGRESQL_URL: postgresql+asyncpg://postgres:acceptance@db:5432/localmind_acceptance
+      LOCAL_LLM_URL: http://inference:18000/v1
+      PYTHONPATH: /app
+      HF_HOME: /cache/huggingface
+      MODEL_ROOT: /models
+      MODEL_CONFIG_PATH: /config/llama_swap_config.yaml
+      LLAMA_SWAP_CONFIG_PATH: /config/llama_swap_config.yaml
+      RUN_EXECUTOR_POLL_SECONDS: "0.1"
+      RUN_EXECUTOR_HEARTBEAT_SECONDS: "0.2"
+      RUN_EXECUTOR_LEASE_SECONDS: "2"
+      RUN_EXECUTOR_DATABASE_TIMEOUT_SECONDS: "0.5"
+      RUN_EXECUTOR_SHUTDOWN_GRACE_SECONDS: "0.2"
+      HEALTH_TIMEOUT_SECONDS: "1"
+    volumes:
+      - uploads:/app/.uploads
+      - models:/models
+      - config:/config
+      - cache:/cache
+    ports:
+      - "127.0.0.1::8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5)"]
+      interval: 2s
+      timeout: 6s
+      retries: 45
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    build:
+      context: .
+      dockerfile: src/frontend/frontend.Dockerfile
+    ports:
+      - "127.0.0.1::80"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  database:
+  uploads:
+  models:
+  config:
+  cache:

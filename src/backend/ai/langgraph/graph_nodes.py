@@ -144,7 +144,7 @@ async def generate(state: AgentState, config: RunnableConfig) -> dict:
     print(
         f"\n[IDX {idx}] ==================== Generate Node (Self-Consistency) ====================\n"
     )
-    print(f"[IDX {idx}] Question: {state['user_query']}")
+    print(f"[IDX {idx}] Question characters: {len(state['user_query'])}")
     print(f"[IDX {idx}] Width (N samples): {width}")
 
     cfg = config["configurable"]
@@ -326,7 +326,7 @@ async def rank_no_reasoning(
     parse_failed = label is None
     if parse_failed:
         print(
-            f"[IDX {idx}] [rank_no_reasoning] unparseable response {text!r}; falling back to candidate {labels[0]}"
+            f"[IDX {idx}] [rank_no_reasoning] unparseable ranking response; falling back to candidate {labels[0]}"
         )
         label = labels[0]
     return label_to_cand[label], 1, parse_failed

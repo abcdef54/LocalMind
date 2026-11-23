@@ -1,4 +1,11 @@
-from contextlib import asynccontextmanager
+"""Start the local API and its four durable background workers."""
+
+from contextlib import AsyncExitStack, asynccontextmanager
+import asyncio
+import logging
+import os
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -15,122 +22,117 @@ from src.backend.uploads.document_cleanup import DocumentCleanupWorker
 from src.backend.indexing.store import IndexingStore
 from src.backend.indexing.worker import IndexingWorker
 from src.backend.uploads.config import UploadSettings
-from src.backend.uploads.storage import remove_orphaned_upload_batches
+from src.backend.uploads.storage import remove_orphaned_upload_batches, run_file_operation
 from src.backend.routes import conversation_router
 from src.backend.routes.dependencies import get_ai
 from src.backend.model_management.config import ModelManagementSettings
 from src.backend.model_management.store import ModelRegistry
 from src.backend.model_management.worker import ModelDownloadWorker
+from src.backend.operations.config import OperationSettings
+from src.backend.operations.health import (
+    install_health_endpoints,
+    prepare_runtime_storage_directories,
+)
+
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Prepare storage/AI and start the indexing/run workers before serving requests.
+    """Migrate storage, open lazy resources and start workers with cleanup on partial startup failure.
 
     Args:
-        app: Root FastAPI application that exposes worker instances on app.state.
+        app: Root API application; state exposes dependencies to readiness checks.
 
     Yields:
-        None after migrations, orphan cleanup, background worker
-        startup. Indexing prepares documents; the run handler generates queued replies.
+        None after all four polling workers have started. GGUF downloads and MiniLM
+        weight loading never run during startup. Existing indexing/retrieval operations
+        load embeddings on demand in their native threads and reuse persistent cache.
 
-    Stop indexing, cleanup, download and run workers when serving ends, including on failure.
-    Migration/worker initialization failures propagate. Model downloads never block startup.
+    Database startup is bounded. Each worker is registered for shutdown before start,
+    so any later initialization/serving error still stops every earlier worker.
+    During shutdown readiness becomes false before stopping admission and workers.
     """
+    operations = OperationSettings.from_environment()
     executor_settings = ExecutorSettings.from_environment()
     upload_settings = UploadSettings.from_environment()
     indexing_settings = IndexingSettings.from_environment()
     memory_settings = MemorySettings.from_environment()
     model_settings = ModelManagementSettings.from_environment()
-    print()
-    print("=" * 60)
-    print()
-    print("[INFO] Initializing LocalMind backend.")
-    print()
-    print("=" * 60)
-    print()
-
-    print("[INFO] Initializing Database...")
-    await upgrade_database_schema()
-    async with async_session_maker() as session:
-        await remove_orphaned_upload_batches(
-            session, upload_settings.root, upload_settings.orphan_grace_seconds
-        )
-    print("[INFO] Database initialized.")
-    print()
-
-    # Eagerly initialize heavy singletons so they are ready before the first request
-    print("[INFO] Initializing Vector DB")
-    vector_index = get_document_vector_index()
-    print("[INFO] Vector DB initialized.")
-    print()
-
-    print("[INFO] Initializing AI engine")
-    ai = get_ai()
-    print("[INFO] AI engine initialized.")
-    print()
-
-    executor = RunExecutor(
-        RunStore(async_session_maker),
-        handler=GenerateReply(async_session_maker, ai, memory_settings),
-        settings=executor_settings,
-    )
-    app.state.run_executor = executor
-    indexer = IndexingWorker(
-        IndexingStore(async_session_maker),
-        vector_index,
-        upload_settings.root / "indexing_locks",
-        settings=indexing_settings,
-    )
-    app.state.document_cleanup_worker = DocumentCleanupWorker(
-        async_session_maker, vector_index, upload_settings.root
-    )
-    app.state.indexing_worker = indexer
-    model_worker = ModelDownloadWorker(ModelRegistry(async_session_maker, model_settings))
-    app.state.model_download_worker = model_worker
-    await executor.start()
-
-    print()
-    print("=" * 60)
-    print("[INFO] LocalMind backend is ready.")
-    print("=" * 60)
-    print()
-    print("[INFO] To stop the backend, press Ctrl+C.")
-    print("=" * 60)
-    print()
-
+    app.state.operation_settings = operations
+    app.state.backend_started = False
+    app.state.database_sessions = async_session_maker
+    app.state.inference_base_url = os.getenv("LOCAL_LLM_URL", "http://localhost:18000/v1")
+    cache_root = Path(os.getenv("HF_HOME", str(Path.home() / ".cache/huggingface")))
+    app.state.storage_directories = (upload_settings.root, model_settings.root, cache_root)
     try:
-        await model_worker.start()
-        await indexer.start()
-        await app.state.document_cleanup_worker.start()
-        yield
-    finally:
-        try:
-            await app.state.document_cleanup_worker.stop()
-        finally:
+        logger.info("backend_startup stage=migrations")
+        await asyncio.wait_for(upgrade_database_schema(), operations.database_startup_seconds)
+        await run_file_operation(prepare_runtime_storage_directories, app.state.storage_directories)
+        async with async_session_maker() as session:
+            await asyncio.wait_for(
+                remove_orphaned_upload_batches(
+                    session,
+                    upload_settings.root,
+                    upload_settings.orphan_grace_seconds,
+                ),
+                operations.database_startup_seconds,
+            )
+        vector_index = await run_file_operation(get_document_vector_index)
+        ai = get_ai()
+        executor = RunExecutor(
+            RunStore(async_session_maker),
+            handler=GenerateReply(async_session_maker, ai, memory_settings),
+            settings=executor_settings,
+        )
+        indexer = IndexingWorker(
+            IndexingStore(async_session_maker),
+            vector_index,
+            upload_settings.root / "indexing_locks",
+            settings=indexing_settings,
+        )
+        cleanup = DocumentCleanupWorker(async_session_maker, vector_index, upload_settings.root)
+        model_worker = ModelDownloadWorker(ModelRegistry(async_session_maker, model_settings))
+        app.state.run_executor = executor
+        app.state.indexing_worker = indexer
+        app.state.document_cleanup_worker = cleanup
+        app.state.model_download_worker = model_worker
+        app.state.backend_workers = {
+            "model_downloads": model_worker,
+            "indexing": indexer,
+            "document_cleanup": cleanup,
+            "inference_runs": executor,
+        }
+        async with AsyncExitStack() as shutdown:
+            for name, worker in app.state.backend_workers.items():
+                shutdown.push_async_callback(worker.stop)
+                await worker.start()
+                logger.info("worker_started worker=%s", name)
+            app.state.backend_started = True
+            logger.info("backend_startup stage=ready")
             try:
-                await indexer.stop()
+                yield
             finally:
-                try:
-                    await executor.stop()
-                finally:
-                    await model_worker.stop()
-    print("[INFO] Shutting down LocalMind backend...")
-    print()
-    print("=" * 60)
-    print()
+                app.state.backend_started = False
+                logger.info("backend_shutdown stage=stopping_workers")
+    except Exception as error:
+        logger.error("backend_lifecycle_failed exception_type=%s", type(error).__name__)
+        raise
+    finally:
+        app.state.backend_started = False
+        logger.info("backend_shutdown stage=finished")
 
 
 app = FastAPI(lifespan=lifespan)
-
+operations = OperationSettings.from_environment()
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(operations.cors_origins),
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "HEAD", "OPTIONS"],
+    allow_headers=["Content-Type", "Accept", "X-Request-ID", "Idempotency-Key", "Last-Event-ID"],
     expose_headers=["X-Request-ID"],
 )
-
+install_health_endpoints(app, operations)
 app.include_router(conversation_router)
 install_api_foundation(app)

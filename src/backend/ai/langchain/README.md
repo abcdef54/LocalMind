@@ -22,4 +22,6 @@ Return context + citation artifact as tool result
 Model continues generation; winning candidate carries citations
 
 Web tool requests → tavily_search() / fetch_web_page()
+        ↓
+operations/web_fetch.py → public URL + actual DNS + redirect checks → bounded text
 ```

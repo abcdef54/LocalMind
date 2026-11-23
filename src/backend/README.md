@@ -5,7 +5,7 @@ Start with the flow, then open the README for the module you need.
 ```text
 app.py startup → migrations → orphan cleanup
         ↓
-Initialize embedding model + Chroma + AI graph
+Open Chroma + lazy CPU embedding client + AI graph (no weight downloads)
         ↓
 Start indexing, document cleanup, model download and run executor workers
         ↓
@@ -24,5 +24,6 @@ Message history remains paginated independently
 
 Model downloads → model_management/ → subprocess → complete GGUFs + registry + llama-swap config
 
-Shutdown → stop workers; retain slots if remote compute is uncertain
+/health/live → process alive; /health/ready → DB/storage/workers ready, inference reported separately
+Shutdown / startup failure → stop workers; retain slots if remote compute is uncertain
 ```

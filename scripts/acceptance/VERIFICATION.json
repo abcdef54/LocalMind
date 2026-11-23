@@ -1,0 +1,58 @@
+{
+  "date": "2026-10-18",
+  "backend_regression": {
+    "tests": 225,
+    "result": "passed",
+    "database": "disposable PostgreSQL 18"
+  },
+  "docker_lifecycle_acceptance": {
+    "project": "localmind-acceptance-3020bffee0",
+    "passed_checks": [
+      "health, four workers and nginx API proxy",
+      "multipart dedup, two-file indexing, scoped RAG, high reasoning and K=2",
+      "document metadata and retrieval conversation isolation",
+      "gap-free paged events and SSE reconnect through nginx",
+      "container recreation preserves DB, uploads, Chroma, model/config/cache volumes and paged history",
+      "ordinary inference failure and explicit retry of the same saved run",
+      "cooperative cancellation waits for in-flight HTTP compute",
+      "SIGKILL recovery retains unknown-compute slot until independent acknowledgement",
+      "document cleanup removes physical bytes/vectors and preserves deleted historical citations"
+    ],
+    "seconds": 52.49,
+    "real_gpu_inference": false,
+    "real_embedding_weights": false,
+    "gpu_evidence": null,
+    "model_evidence": null
+  },
+  "real_model_smoke": {
+    "project": "localmind-acceptance-68a1e4849b",
+    "passed_checks": [
+      "real Hugging Face GGUF download, registration and llama-swap config publication",
+      "actual Qwen GGUF inference through llama-swap on NVIDIA GPU",
+      "real CPU MiniLM embeddings, model-requested retrieval, citations and tournament selection"
+    ],
+    "real_gpu_inference": true,
+    "real_embedding_weights": true,
+    "gpu_evidence": {
+      "llama_server_compute_pid": "149"
+    },
+    "model": {
+      "hf_repo": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+      "model_name": "qwen2.5-3b-instruct-q4_k_m",
+      "source_revision": "7dabda4d13d513e3e842b20f0d435c732f172cbe",
+      "size_bytes": 2104932768
+    },
+    "hardware": "NVIDIA GeForce RTX 4050 Laptop GPU, 6141 MiB",
+    "context_tokens": 16384,
+    "reply_token_reserve": 256,
+    "reasoning_mode": "medium",
+    "candidate_count": 3,
+    "ranking_group_size": 2
+  },
+  "data_isolation": "Fresh Compose project names and named volumes; no application data mounted.",
+  "cleanup": "Both Docker stacks and their temporary volumes removed; disposable host PostgreSQL stopped.",
+  "public_https_transport": {
+    "result": "passed",
+    "scope": "Public HTTPS page fetched and parsed with the actual DNS/TLS connector; policy and limits separately covered by regression tests."
+  }
+}

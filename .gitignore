@@ -146,3 +146,7 @@ update_log.md
 src/backend/ai/llms/cpp_models/.downloads/
 src/backend/ai/llms/cpp_models/managed/
 src/backend/ai/llms/cpp_models/.model-management.lock
+
+# Track the operational regression tests added with the backend overhaul.
+!src/backend/operations/tests/
+!src/backend/operations/tests/test_operations.py

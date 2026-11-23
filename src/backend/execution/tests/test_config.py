@@ -75,6 +75,7 @@ class ExecutorLifespanTests(unittest.IsolatedAsyncioTestCase):
             patch.object(application, "async_session_maker", return_value=fake_session_context),
             patch.object(application, "ModelDownloadWorker", return_value=fake_model_worker),
             patch.object(application, "get_document_vector_index"),
+            patch.object(application, "prepare_runtime_storage_directories"),
             patch.object(application, "get_ai"),
             patch.object(application, "RunExecutor", return_value=fake_executor),
             patch.object(application, "IndexingWorker", return_value=fake_indexer),
