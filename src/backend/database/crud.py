@@ -52,7 +52,7 @@ async def get_conversation(id: UUID, session: AsyncSession) -> Conversation:
 
 
 async def get_conversation_messages(
-    conversation_id: UUID, session: AsyncSession, limit: int = None
+    conversation_id: UUID, session: AsyncSession, limit: int | None = None
 ) -> list[Message]:
     conversation_id = coerce_uuid(conversation_id)
 
@@ -66,18 +66,14 @@ async def get_conversation_messages(
     if conversation is None:
         raise ConversationNotFound(f"Conversation {conversation_id} not found")
 
-    if limit is None:
-        results = await session.scalars(
-            select(Message).where(
-                Message.conversation_id == conversation_id, Message.deleted_at == None
-            )
-        )
-    else:
-        results = await session.scalars(
-            select(Message)
-            .where(Message.conversation_id == conversation_id, Message.deleted_at == None)
-            .limit(limit)
-        )
+    query = (
+        select(Message)
+        .where(Message.conversation_id == conversation_id, Message.deleted_at == None)
+        .order_by(Message.created_at, Message.id)
+    )
+    if limit is not None:
+        query = query.limit(limit)
+    results = await session.scalars(query)
     return results.all()
 
 

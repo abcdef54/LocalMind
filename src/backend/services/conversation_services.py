@@ -19,7 +19,7 @@ class ConversationService:
         return await crud.get_conversation(id=id, session=self.session)
 
     async def get_conversation_messages(
-        self, conversation_id: UUID, limit: int = None
+        self, conversation_id: UUID, limit: int | None = None
     ) -> list[Message]:
         return await crud.get_conversation_messages(
             conversation_id=conversation_id, session=self.session, limit=limit

@@ -1,4 +1,6 @@
-from pydantic import BaseModel
+from typing import Annotated
+
+from pydantic import BaseModel, StringConstraints
 from uuid import UUID
 from datetime import datetime
 from pydantic import ConfigDict
@@ -31,7 +33,7 @@ class ChatResponse(BaseModel):
 
 class ConversationCreate(BaseModel):
     user_id: Optional[str] = None
-    title: str
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
 
 
 class ConversationResponse(BaseModel):

@@ -212,10 +212,9 @@ LocalMind/
 │   │   ├── ai/                           # AI orchestration layer
 │   │   │   ├── __init__.py
 │   │   │   │
-│   │   │   ├── langchain/                # LangChain tools and vector store
+│   │   │   ├── langchain/                # LangChain tools
 │   │   │   │   ├── __init__.py
-│   │   │   │   ├── tools.py              # Agent tools
-│   │   │   │   └── vector_db.py          # Chroma vector DB wrapper
+│   │   │   │   └── tools.py              # Agent tools
 │   │   │   │
 │   │   │   ├── langgraph/                # LangGraph agent pipeline
 │   │   │   │   ├── __init__.py
