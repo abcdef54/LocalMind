@@ -133,6 +133,7 @@ tests/
 !src/backend/execution/tests/
 !src/backend/indexing/tests/
 !src/backend/memory/tests/
+!src/backend/model_management/tests/
 
 *.gguf
 

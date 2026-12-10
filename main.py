@@ -45,6 +45,8 @@ if __name__ == "__main__":
         "--host", default="127.0.0.1", help="Backend bind address (default: loopback)"
     )
     args = parser.parse_args()
+    if args.context_length is not None and args.context_length <= 0:
+        parser.error("context length must be a positive integer")
     if args.port is not None and not 1 <= args.port <= 65535:
         parser.error("llama-swap port must be between 1 and 65535")
     ensure_env_file()

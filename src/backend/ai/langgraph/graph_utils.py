@@ -42,7 +42,9 @@ def get_llm(
     cfg = config["configurable"]
     model_name = cfg.get("model_name", "qwen")
     base_url = os.getenv("LOCAL_LLM_URL", "http://localhost:18000/v1")
-    temp = cfg.get("temperature", 0.0)
+    # tournament_select sets rank_temperature on a copy of the config so the
+    # ranker stays greedy even when candidate generation uses a higher temperature.
+    temp = cfg.get("rank_temperature", cfg.get("temperature", 0.0))
 
     llm = _build_llm(model_name, base_url, temp)
 

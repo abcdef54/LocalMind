@@ -141,7 +141,7 @@ async def update_state_and_add_run_event(
         event_type: One supported lifecycle or graph event type.
         payload: JSON object of bounded public metadata, default empty.
 
-    Sequence never resets across retries. Keep the newest 1000 events per run;
+    Sequence never resets across retries. Keep the newest 100 events per run;
     the latest projection survives retention. Failure rolls back state and event
     together. Full candidate answers, tool transcripts and model thoughts are omitted.
     """

@@ -571,8 +571,8 @@ async def tournament_select(state: AgentState, config: RunnableConfig) -> dict:
         winner = pool[0]
         print(f"[IDX {idx}] Single candidate; no tournament needed.")
     else:
-        cfg_copy = config.copy()
-        cfg_copy["rank_temperature"] = 0.0  # greedy ranker by default -> reproducible
+        cfg_copy = {**config, "configurable": {**cfg, "rank_temperature": 0.0}}
+        # Greedy ranker by default -> reproducible; get_llm reads configurable.
         llm = get_llm(cfg_copy)
         t0 = time.perf_counter()
         winner, rank_calls, rank_parse_failed, tournament_rounds, tournament_max_group_size = (

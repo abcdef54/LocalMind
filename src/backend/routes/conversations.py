@@ -1,4 +1,7 @@
-from fastapi import HTTPException, Depends, APIRouter
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import HTTPException, Depends, APIRouter, Query
 from src.backend.database.schemas import (
     ConversationCreate,
     ConversationResponse,
@@ -43,11 +46,13 @@ async def get_conversations(
 
 @router.get("/{id}", response_model=ConversationResponse)
 async def get_conversation(
-    id: str, conversation_service: ConversationService = Depends(get_conversation_service)
+    id: UUID, conversation_service: ConversationService = Depends(get_conversation_service)
 ) -> ConversationResponse:
     try:
         conversation = await conversation_service.get_conversation(id)
         return ConversationResponse.model_validate(conversation)
+    except ConversationNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:
@@ -56,7 +61,7 @@ async def get_conversation(
 
 @router.get("/{conversation_id}/messages", response_model=list[ChatResponse])
 async def get_conversation_messages(
-    conversation_id: str,
+    conversation_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
 ) -> list[ChatResponse]:
     try:
@@ -80,8 +85,8 @@ async def get_conversation_messages(
     "/{conversation_id}/messages/{message_id}/sources", response_model=list[AttachmentReponse]
 )
 async def get_message_sources(
-    conversation_id: str,
-    message_id: str,
+    conversation_id: UUID,
+    message_id: UUID,
     conversation_service: ConversationService = Depends(get_conversation_service),
 ) -> list[AttachmentReponse]:
     try:
@@ -108,15 +113,20 @@ async def get_message_sources(
 
 @router.patch("/{conversation_id}", response_model=ConversationResponse)
 async def rename_conversation(
-    conversation_id: str,
-    new_name: str,
+    conversation_id: UUID,
+    new_name: Annotated[str, Query(min_length=1, max_length=255)],
     conversation_service: ConversationService = Depends(get_conversation_service),
 ) -> ConversationResponse:
+    trimmed_name = new_name.strip()
+    if not trimmed_name:
+        raise HTTPException(status_code=422, detail="Conversation name must not be blank")
     try:
         updated_conversation = await conversation_service.rename_conversation(
-            conversation_id=conversation_id, new_name=new_name
+            conversation_id=conversation_id, new_name=trimmed_name
         )
         return ConversationResponse.model_validate(updated_conversation)
+    except ConversationNotFound as e:
+        raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

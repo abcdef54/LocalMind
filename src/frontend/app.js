@@ -25,6 +25,11 @@ const REASONING_MODES = [
   { id: "extra", label: "Extra", sub: "Extra reasoning pipeline" },
 ];
 
+function savedTemperature() {
+  const value = Number.parseFloat(localStorage.getItem("lm.temperature") || "0.7");
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0.7;
+}
+
 const state = {
   apiBase: localStorage.getItem("lm.apiBase") || DEFAULT_API,
   threads: [],
@@ -38,7 +43,7 @@ const state = {
   personality: localStorage.getItem("lm.personality") || "general",
   model: localStorage.getItem("lm.modelName") || "",
   reasoningMode: localStorage.getItem("lm.reasoningMode") || "low",
-  temperature: Number.parseFloat(localStorage.getItem("lm.temperature") || "0.7"),
+  temperature: savedTemperature(),
   installedModels: [],
   modelsLoading: false,
   modelsError: "",
@@ -138,12 +143,19 @@ function escapeHtml(s) {
 // Tiny markdown: code fences, inline code, bold, italic, newlines. Enough for chat output.
 function renderMarkdown(text) {
   if (!text) return "";
-  let out = escapeHtml(text);
-  out = out.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, _lang, code) => `<pre><code>${code}</code></pre>`);
-  out = out.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  const codeBlocks = [];
+  let out = escapeHtml(text).replace(
+    /```([\w-]*)\n([\s\S]*?)```|`([^`\n]+)`/g,
+    (_, _lang, fenced, inline) => {
+      codeBlocks.push(
+        fenced !== undefined ? `<pre><code>${fenced}</code></pre>` : `<code>${inline}</code>`
+      );
+      return `\u0000${codeBlocks.length - 1}\u0000`;
+    }
+  );
   out = out.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g, "$1<em>$2</em>");
-  return out;
+  return out.replace(/\u0000(\d+)\u0000/g, (_, index) => codeBlocks[Number(index)] ?? "");
 }
 
 function appRoot() { return document.getElementById("root"); }
@@ -362,15 +374,21 @@ async function createNewThread() {
   } catch (e) { alert(e.message); }
 }
 
+let selectThreadSeq = 0;
+
 async function selectThread(id) {
+  const seq = ++selectThreadSeq;
   state.activeThreadId = id;
   state.messages = [];
   state.loadingMessages = true;
   render();
   try {
-    state.messages = await API.getConversationMessages(id);
+    const messages = await API.getConversationMessages(id);
+    if (seq !== selectThreadSeq) return;
+    state.messages = messages;
     if (state.attachmentsOpen) await loadAttachments();
   } catch (e) { console.error(e); }
+  if (seq !== selectThreadSeq) return;
   state.loadingMessages = false;
   render();
 }
@@ -601,7 +619,7 @@ async function sendMessage() {
     }, controller.signal);
     state.currentLoadedModel = selectedModel;
     state.chatLoading = null;
-    state.messages.push(res);
+    if (state.activeThreadId === conversationId) state.messages.push(res);
 
     // Rename empty thread to first user message
     const active = state.threads.find((t) => t.id === conversationId);
@@ -616,7 +634,7 @@ async function sendMessage() {
       return;
     }
     state.chatLoading = null;
-    state.messages.push({
+    if (state.activeThreadId === conversationId) state.messages.push({
       id: "err-" + Date.now(),
       role: "assistant",
       content: `Failed to generate a response.\n\nThe selected model may still be loading or an unexpected error occurred.\n\n${e.message || ""}`.trim(),

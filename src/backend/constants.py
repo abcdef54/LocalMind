@@ -15,7 +15,20 @@ LLAMA_SWAP_CONFIG_PATH = PROJECT_ROOT / os.getenv(
     "LLAMA_SWAP_CONFIG_PATH", "llama_swap_config.yaml"
 )
 LLAMA_SWAP_PATH_PREFIX = os.getenv("LLAMA_SWAP_PATH_PREFIX", "/models/")
-DEFAULT_CONTEXT_LENGTH_K = int(os.getenv("DEFAULT_CONTEXT_LENGTH_K", "32"))
+
+
+def _positive_context_length_k() -> int:
+    raw_value = os.getenv("DEFAULT_CONTEXT_LENGTH_K", "32")
+    try:
+        value = int(raw_value)
+    except ValueError:
+        raise ValueError("DEFAULT_CONTEXT_LENGTH_K must be a positive integer") from None
+    if value <= 0:
+        raise ValueError("DEFAULT_CONTEXT_LENGTH_K must be a positive integer")
+    return value
+
+
+DEFAULT_CONTEXT_LENGTH_K = _positive_context_length_k()
 
 DEFAULT_MODEL_REPO_ID = "Qwen/Qwen2.5-3B-Instruct-GGUF"
 DEFAULT_MODEL_GGUF_FILE = "qwen2.5-3b-instruct-q4_k_m.gguf"

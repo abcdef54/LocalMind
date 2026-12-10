@@ -68,7 +68,9 @@ def extract_size(name: str) -> str | None:
 
 
 def prettify_name(repo_id: str):
-    author, name = repo_id.split("/", 1)
+    author, separator, name = repo_id.partition("/")
+    if not separator:
+        author, name = "", author
 
     name = re.sub(r"-GGUF$", "", name, flags=re.I)
     name = name.replace("_", " ")
@@ -163,12 +165,12 @@ def list_quants(repo_id: str):
                     "quant": extract_quant(base_key),
                     "size_bytes": 0,
                 }
-            quants_dict[base_key]["size_bytes"] += file.size
+            quants_dict[base_key]["size_bytes"] += file.size or 0
         else:
             quants_dict[filename] = {
                 "filename": filename,
                 "quant": extract_quant(filename),
-                "size_bytes": file.size,
+                "size_bytes": file.size or 0,
             }
 
     quants = []
@@ -211,8 +213,8 @@ def extract_quant(filename: str):
         "Q5_K_M",
         "Q6_K",
         "Q8_0",
-        "F16",
         "BF16",
+        "F16",
     ]
 
     for p in patterns:
